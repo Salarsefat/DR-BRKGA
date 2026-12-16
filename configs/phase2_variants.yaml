@@ -1,0 +1,49 @@
+# Second study phase (after the first test campaign): attempts to make the decoder-based
+# method better than the rebuilt reference (GWO-REF) in every one of the five metrics.
+# All variants were run on the 10 development instances only (10 runs each, base seed
+# 424242, budget 1,010).  Reproduce with:  python scripts/phase2_dev.py
+#
+# Families: RC-fc  = constrained reliability-and-cost refinement (accept "fc");
+#           RC-par = Pareto-improving refinement (accept "pareto");
+#           RC-w   = internal objective weights + Pareto refinement;
+#           H      = hybrid: short run of GWO-REF as anchor, then DR-BRKGA, then move
+#                    towards dominating the anchor (shortfall or Chebyshev objective).
+# Five earlier prototypes of the RC-fc family (a single tolerance "delta") were superseded
+# by the version below and are not reproducible with the current code; the log records them.
+
+base: &br {n_elite: 3, n_mut: 2, rho: 0.8}
+variants:
+  - {label: "DR-BRKGA", kind: DR-BRKGA, params: {<<: *br, ls_frac: 0.4}}
+  - {label: "RC-par cr0.4", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: pareto}}
+  - {label: "RC-par cr0.4 bott0.6", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: pareto, p_bott_cr: 0.6}}
+  - {label: "RC-fc ms0 rt0.2 u0", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.0, d_rt: 0.2, d_u: 0.0}}
+  - {label: "RC-fc ms0 rt0.2 u0.01", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.0, d_rt: 0.2, d_u: 0.01}}
+  - {label: "RC-fc ms0.01 rt0.3 u0.01", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.01, d_rt: 0.3, d_u: 0.01}}
+  - {label: "RC-fc ms0 rt0.5 u0.005", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.0, d_rt: 0.5, d_u: 0.005}}
+  - {label: "RC-w (.2,.1,.3,.25,.15)", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: pareto, internal_weights: [0.2, 0.1, 0.3, 0.25, 0.15]}}
+  - {label: "RC-w (.2,.05,.3,.3,.15)", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: pareto, internal_weights: [0.2, 0.05, 0.3, 0.3, 0.15]}}
+  - {label: "RC-w (.25,.05,.25,.25,.2)", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: pareto, internal_weights: [0.25, 0.05, 0.25, 0.25, 0.2]}}
+  - {label: "RC-w (.2,.15,.25,.25,.15)", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: pareto, internal_weights: [0.2, 0.15, 0.25, 0.25, 0.15]}}
+  - {label: "RC-w (.2,.1,.25,.3,.15)", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: pareto, internal_weights: [0.2, 0.1, 0.25, 0.3, 0.15]}}
+  - {label: "RC-w (.25,.1,.25,.25,.15)", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: pareto, internal_weights: [0.25, 0.1, 0.25, 0.25, 0.15]}}
+  - {label: "H a0.15 cr0.25", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.15, cr_frac: 0.25}}
+  - {label: "H a0.15 cr0.4", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.15, cr_frac: 0.4}}
+  - {label: "H a0.25 cr0.25", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.25, cr_frac: 0.25}}
+  - {label: "H a0.25 cr0.4", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.25, cr_frac: 0.4}}
+  - {label: "H a0.35 cr0.25", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.35, cr_frac: 0.25}}
+  - {label: "H a0.35 cr0.4", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.35, cr_frac: 0.4}}
+  - {label: "RC-fc ms0.005 u0.02", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.005, d_rt: 0.3, d_u: 0.02, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.01 u0.02", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.01, d_rt: 0.3, d_u: 0.02, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.01 u0.03", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.01, d_rt: 0.3, d_u: 0.03, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.015 u0.03", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.015, d_rt: 0.3, d_u: 0.03, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.02 u0.04", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.02, d_rt: 0.3, d_u: 0.04, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.02 u0.05", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.02, d_rt: 0.3, d_u: 0.05, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.025 u0.05", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.025, d_rt: 0.3, d_u: 0.05, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.03 u0.06", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.4, accept: fc, d_ms: 0.03, d_rt: 0.3, d_u: 0.06, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.02 u0.04 cr0.5", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.5, accept: fc, d_ms: 0.02, d_rt: 0.3, d_u: 0.04, p_bott_cr: 0.0}}
+  - {label: "RC-fc ms0.015 u0.03 cr0.5", kind: DR-BRKGA-RC, params: {<<: *br, cr_frac: 0.5, accept: fc, d_ms: 0.015, d_rt: 0.3, d_u: 0.03, p_bott_cr: 0.0}}
+  - {label: "H-cheb a0.25 cr0.3", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.25, cr_frac: 0.3, objective: cheb, scales: [0.03, 0.10, 0.003, 0.05, 0.03]}}
+  - {label: "H-cheb a0.35 cr0.3", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.35, cr_frac: 0.3, objective: cheb, scales: [0.03, 0.10, 0.003, 0.05, 0.03]}}
+  - {label: "H-cheb a0.25 cr0.4", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.25, cr_frac: 0.4, objective: cheb, scales: [0.03, 0.10, 0.003, 0.05, 0.03]}}
+  - {label: "H-cheb a0.25 cr0.3 tight", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.25, cr_frac: 0.3, objective: cheb, scales: [0.02, 0.10, 0.002, 0.04, 0.02]}}
+  - {label: "H-cheb a0.25 cr0.3 loose", kind: DR-BRKGA-H, params: {<<: *br, anchor_frac: 0.25, cr_frac: 0.3, objective: cheb, scales: [0.04, 0.15, 0.004, 0.06, 0.04]}}

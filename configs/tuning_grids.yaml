@@ -1,0 +1,47 @@
+# Development-phase tuning grids (stage D5). Every configuration is run on the 10
+# development instances with 10 runs each (budget 1,010 evaluations, fitness v2).
+# Selection rule (fixed before running): the configuration with the lowest mean
+# relative gap to the best-known dev fitness (best value seen in any dev run,
+# including the 50x-budget runs of stage D4).  Each metaheuristic gets a grid over its
+# own parameters of up to 36 configurations; DR-GWO's 36-point grid is stage D3.
+
+GA:
+  pc: [0.7, 0.9, 1.0]
+  pm_scale: [0.5, 1.0, 2.0]
+  replacement: [plus, generational]
+  tour: [2, 4]
+PSO:
+  w: [0.4, 0.729, 0.9]
+  vmax_frac: [0.1, 0.2, 0.5]
+  w_end: [null, 0.4]
+  c1c2: [1.49445, 2.0]
+ABC:
+  limit: [5, 10, 20, 50, 100, 200]
+GWO:
+  c_fixed: [null, 1.0, 1.49445]
+  a_power: [0.5, 1.0, 2.0]
+GWO-REF:
+  c_fixed: [null, 1.49445]
+  writeback: [false, true]
+  exponents: [[1, 1, 1], [1, 2, 1], [0, 1, 1]]
+  maxtt: [0.0, 4.0]
+RKGA:
+  n_elite: [1, 2, 3]
+  n_mut: [1, 2]
+  rho: [0.6, 0.7, 0.8]
+  ls_frac: [0.2, 0.4]
+RKPSO:
+  w: [0.4, 0.729, 0.9]
+  vmax: [0.1, 0.2, 0.5]
+  ls_frac: [0.2, 0.4]
+  p_guide: [0.0, 0.5]
+ILS:
+  ls_chunk: [50, 100, 200]
+  kick: [2, 3, 5]
+  p_guide: [0.0, 0.5]
+  p_bott: [0.5, 0.8]
+DR-GWO:
+  tau: [0.0, 0.05, 0.15]
+  guard: [true, false]
+  ls_frac: [0.2, 0.4, 0.6]
+  p_guide: [0.0, 0.5]
