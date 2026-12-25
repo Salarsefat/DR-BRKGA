@@ -1,0 +1,130 @@
+# FROZEN version-2 methods (selected on development data only; see
+# experiments/EXPERIMENT_LOG.md, stages E3-E6, and scripts/freeze_v2.py).
+# Do not edit after the test phase.  kind = class in ralb.algorithms.REGISTRY;
+# label = name used in the result files.  main: every method with
+# shortest-first sequencing; native: the baselines in their original order;
+# ablation: one component of the primary method removed or replaced at a time.
+frozen_on: 2026-12-24 19:31 UTC (before the version-2 test suite was generated)
+selection_rule: Per method, the configuration with the lowest mean relative gap of the per-instance mean fitness
+  to the best-known development fitness, averaged over the 10 development instances and six weight vectors (10 runs,
+  1,010 evaluations); see scripts/dev_v2.py.  The primary method is the searcher of the decoder framework with the
+  lowest such gap in stage E4.
+primary: DR-PSO
+development_gap_pct: {DR-BRKGA: 1.1211, DR-PSO: 0.539, DR-GWO: 0.8392}
+main:
+- {label: RR, kind: RR, sequencing: spt}
+- {label: MCT, kind: MCT, sequencing: spt}
+- {label: MinMin, kind: MinMin, sequencing: spt}
+- {label: MaxMin, kind: MaxMin, sequencing: spt}
+- label: DR-Greedy
+  kind: DR-Greedy
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3}
+- label: GA
+  kind: GA
+  params: {pc: 1.0, pm_scale: 2.0, replacement: generational, tour: 4}
+  sequencing: spt
+- label: PSO
+  kind: PSO
+  params: {w: 0.4, vmax_frac: 0.5, w_end: null, c1: 2.0, c2: 2.0}
+  sequencing: spt
+- label: ABC
+  kind: ABC
+  params: {limit: 200}
+  sequencing: spt
+- label: GWO
+  kind: GWO
+  params: {c_fixed: null, a_power: 0.5}
+  sequencing: spt
+- label: GWO-REF
+  kind: GWO-REF
+  params: {c_fixed: 1.49445, writeback: true, alpha: 1, beta: 2, gamma: 1, maxtt: 0.0}
+  sequencing: spt
+- label: NSGA-II
+  kind: NSGA-II
+  params: {pop: 20, pc: 1.0, pm_scale: 2.0}
+  sequencing: spt
+- label: HeurLS
+  kind: HeurLS
+  params: {p_swap: 0.3, p_bott: 0.5, ls_chunk: 100, kick: 3}
+- label: DR-BRKGA
+  kind: DR-BRKGA
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, n_mut: 2, n_elite: 3, rho: 0.7, ls_frac: 0.2}
+- label: DR-PSO
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2}
+- label: DR-GWO
+  kind: DR-GWO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, stall: 10, a_power: 1.0, ls_frac: 0.4}
+native:
+- {label: RR/native, kind: RR}
+- {label: MCT/native, kind: MCT}
+- {label: MinMin/native, kind: MinMin}
+- {label: MaxMin/native, kind: MaxMin}
+- label: GA/native
+  kind: GA
+  params: {pc: 1.0, pm_scale: 2.0, replacement: plus, tour: 4}
+- label: PSO/native
+  kind: PSO
+  params: {w: 0.4, vmax_frac: 0.5, w_end: 0.4, c1: 2.0, c2: 2.0}
+- label: ABC/native
+  kind: ABC
+  params: {limit: 50}
+- label: GWO/native
+  kind: GWO
+  params: {c_fixed: null, a_power: 1.0}
+- label: GWO-REF/native
+  kind: GWO-REF
+  params: {c_fixed: 1.49445, writeback: true, alpha: 1, beta: 1, gamma: 1, maxtt: 4.0}
+ablation:
+- label: DR-PSO (full)
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2}
+- label: '- local search'
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.0}
+- label: '- seeding'
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2, seeding: false}
+- label: '- re-linearised seeds'
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 0, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2}
+- label: '- trade-off genes'
+  kind: DR-PSO
+  params: {mode: 1, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 0, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2}
+- label: '- guard-free band'
+  kind: DR-PSO
+  params: {mode: 4, g_off: 2.0, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2}
+- label: '- load guard'
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2, guard: false}
+- label: '- RCL choice keys'
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2, tau: 0.0}
+- label: '- QoS score (ECT)'
+  kind: DR-PSO
+  params: {mode: 0, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 0, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2}
+- label: '- SPT sequencing'
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2, sequencing: fcfs}
+  sequencing: fcfs
+- label: '- guided search (random keys)'
+  kind: DR-GWO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, use_gwo: false, stall: 0, ls_frac: 0.2}
+- label: '- decoder (direct)'
+  kind: DR-PSO
+  params: {mode: 4, g_off: 0.8, n_seeds: 3, mu_range: 8.0, n_relin: 3, c1: 1.49445, c2: 1.49445, w: 0.729, vmax: 0.2,
+    ls_frac: 0.2, encoding: direct}
+- label: version 1 (DR-BRKGA)
+  kind: DR-BRKGA
+  params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4}

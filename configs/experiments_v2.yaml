@@ -1,0 +1,49 @@
+# Version-2 test-phase experiments (fresh test suite of configs/scenarios.yaml; methods and
+# settings frozen in configs/algorithms_v2.yaml before any of these instances was run).
+# Every stochastic method: `runs` independent runs per instance; deterministic methods: 1.
+base_seed: 20261224
+runs: 30
+budget: 1010
+weights: [0.2, 0.2, 0.2, 0.2, 0.2]
+fitness: v2
+
+experiments:
+  # main comparison: every method submits each VM's tasks shortest first
+  main_T1: {sets: [T1], algorithms: main, keep: [conv, assign, order]}
+  main_T2: {sets: [T2], algorithms: main, keep: [conv, assign, order]}
+  main_T3: {sets: [T3], algorithms: main, keep: [conv, assign, order]}
+  main_T4: {sets: [T4], algorithms: main, keep: [conv]}
+  main_T5: {sets: [T5], algorithms: main, keep: []}
+  # the baselines in the submission order of their original description (task index for
+  # the metaheuristics and round robin, mapping order for the list heuristics)
+  native_T1: {sets: [T1], algorithms: native, keep: []}
+  native_T2: {sets: [T2], algorithms: native, keep: []}
+  native_T3: {sets: [T3], algorithms: native, keep: []}
+  native_T4: {sets: [T4], algorithms: native, keep: []}
+  native_T5: {sets: [T5], algorithms: native, keep: []}
+  # one component of DR-BRKGA removed or replaced at a time
+  ablation: {sets: [T1, T2, T3], ns: [20, 50, 80], algorithms: ablation, keep: []}
+  # one weight 0.6, the others 0.1
+  w_ms: {sets: [T1, T2, T3], ns: [20, 50, 80], algorithms: main, weights: [0.6, 0.1, 0.1, 0.1, 0.1], keep: []}
+  w_rt: {sets: [T1, T2, T3], ns: [20, 50, 80], algorithms: main, weights: [0.1, 0.6, 0.1, 0.1, 0.1], keep: []}
+  w_cost: {sets: [T1, T2, T3], ns: [20, 50, 80], algorithms: main, weights: [0.1, 0.1, 0.6, 0.1, 0.1], keep: []}
+  w_fe: {sets: [T1, T2, T3], ns: [20, 50, 80], algorithms: main, weights: [0.1, 0.1, 0.1, 0.6, 0.1], keep: []}
+  w_util: {sets: [T1, T2, T3], ns: [20, 50, 80], algorithms: main, weights: [0.1, 0.1, 0.1, 0.1, 0.6], keep: []}
+  # larger evaluation budgets (stochastic methods only)
+  budget_5x: {sets: [T1, T2, T3], ns: [20, 50, 80], algorithms: main, stochastic_only: true, budget: 5050, keep: []}
+  budget_25x: {sets: [T1, T2, T3], ns: [50], algorithms: main, stochastic_only: true, budget: 25250, runs: 10, keep: []}
+
+# Rolling-horizon operation (src/ralb/online.py, scripts/run_online.py): tasks arrive as a
+# Poisson process; at every dispatch the tasks that arrived since the previous one are
+# scheduled as one batch behind the backlog of the VMs (ready times), with the budget and
+# weights above.  `load` = offered work / (capacity of the cluster x horizon).
+online:
+  cluster: table2
+  dists: [uniform, lognormal]
+  loads: [0.5, 0.7, 0.9]
+  batch: 30            # expected number of tasks per dispatch
+  batches: 20          # dispatches per stream
+  streams: 5           # streams per (distribution, load)
+  seed0: 170000
+  runs: 5              # per stochastic method and stream
+  algorithms: main

@@ -1,0 +1,11 @@
+{
+ "frozen_utc": "2026-12-24T19:31:03+00:00",
+ "git_head_before_freeze": "19429b6ca8e76b0e467cefe14f37075d2208c18b",
+ "test_instances_present": false,
+ "sha256": {
+  "configs/algorithms_v2.yaml": "3a77dec50a861d39f682dc8bcc26c26e4967cdae27cbdf9c7f42e4b5933a5c59",
+  "configs/experiments_v2.yaml": "bcda32be52820f4259803839940c481d94bd7c1c145aaeee562db8148d6d78e2",
+  "configs/scenarios.yaml": "e5ba891279a2c5c789e4b3ef65a6e38c7c66a87491b5190c633f2a29978f3200",
+  "method code (src/ralb/_core.c, src/ralb/core.py, src/ralb/problem.py, src/ralb/instance.py, src/ralb/runner.py, src/ralb/online.py, src/ralb/algorithms, scripts/run_test.py, scripts/run_online.py, scripts/make_instances.py)": "4ede06f36949ea10301f42799cc5dd678f635bb3ee7f0fefcb2612faf8c0a3a6"
+ }
+}

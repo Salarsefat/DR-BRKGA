@@ -25,6 +25,13 @@
  * v2 is a weighted geometric-mean (log-ratio) scalarisation: the bounds only fix the zero,
  * and a relative change of metric k carries exactly weight wt_k.
  *
+ * Ready times (version 2): every function that evaluates or builds a schedule takes an
+ * optional array rdy[m] of VM ready times (seconds of committed backlog at the start of
+ * the batch; NULL = all zero).  VM j then starts the batch at rdy[j]: completion times,
+ * makespan and the busy share used for utilisation include the backlog, whereas cost and
+ * failure exposure are charged for the work of the batch only.  With rdy == NULL the
+ * arithmetic is identical to version 1, so earlier results are reproduced bit for bit.
+ *
  * Build: gcc -O3 -std=c11 -fPIC -shared _core.c -o _ralbcore.so -lm
  * (no -ffast-math / -march=native, so results are bit-reproducible on x86-64).
  */
@@ -49,11 +56,12 @@ static inline int randint(uint64_t *x, int k) { int r = (int)(u01(x) * (double)k
 /* ------------------------------------------------------------ evaluation */
 static double eval_core(int n, int m, const double *w, const double *s, const double *c,
                         const double *lam, const int *order, const int *assign,
-                        const double *bnd, const double *wt, double *ft, double *met)
+                        const double *bnd, const double *wt, double *ft, double *met,
+                        const double *rdy)
 {
     int i, j, k;
     double sumC = 0.0, cost = 0.0, fe = 0.0;
-    for (j = 0; j < m; ++j) ft[j] = 0.0;
+    for (j = 0; j < m; ++j) ft[j] = rdy ? rdy[j] : 0.0;
     for (k = 0; k < n; ++k) {
         i = order[k];
         j = assign[i];
@@ -95,10 +103,10 @@ static double eval_core(int n, int m, const double *w, const double *s, const do
 /* Evaluate one schedule. Returns fitness; fills met[8] if met != NULL. */
 double ralb_eval(int n, int m, const double *w, const double *s, const double *c,
                  const double *lam, const int *order, const int *assign,
-                 const double *bnd, const double *wt, double *met)
+                 const double *bnd, const double *wt, double *met, const double *rdy)
 {
     double *ft = (double *)malloc(sizeof(double) * (size_t)m);
-    double f = eval_core(n, m, w, s, c, lam, order, assign, bnd, wt, ft, met);
+    double f = eval_core(n, m, w, s, c, lam, order, assign, bnd, wt, ft, met, rdy);
     free(ft);
     return f;
 }
@@ -106,12 +114,13 @@ double ralb_eval(int n, int m, const double *w, const double *s, const double *c
 /* Evaluate P schedules (row-major P x n assignments) with a common submission order. */
 void ralb_eval_pop(int P, int n, int m, const double *w, const double *s, const double *c,
                    const double *lam, const int *order, const int *assigns,
-                   const double *bnd, const double *wt, double *fit, double *mets)
+                   const double *bnd, const double *wt, double *fit, double *mets,
+                   const double *rdy)
 {
     double *ft = (double *)malloc(sizeof(double) * (size_t)m);
     for (int p = 0; p < P; ++p)
         fit[p] = eval_core(n, m, w, s, c, lam, order, assigns + (size_t)p * n, bnd, wt, ft,
-                           mets ? mets + (size_t)p * RALB_NMET : NULL);
+                           mets ? mets + (size_t)p * RALB_NMET : NULL, rdy);
     free(ft);
 }
 
@@ -149,9 +158,23 @@ static void argsort_desc(int n, const double *key, int *idx, int *tmp)
  *            + wt2*c_j t_ij/scl2 + wt3*lam_j t_ij/scl3
  *            ((k_j+1)*t_ij is the exact SPT positional cost when tasks arrive
  *             in non-increasing length order, cf. Horowitz & Sahni 1976)
- *   mode 2 : mode 1 + marginal change of the utilisation term
+ *   mode 2 : mode 1 + marginal change of the utilisation term (partial-schedule scale)
+ *   mode 3 : exact first-order expansion of the log-ratio fitness around the reference
+ *            schedule (version 2).  Since ln(1/U) = ln m + ln MS - ln B with B the total
+ *            busy time, the makespan term carries weight wt0 + wt4 and every second of
+ *            busy time earns -wt4 / scl4, where scl4 is the reference total busy time:
+ *            (wt0+wt4)*max(0, ft_j+t_ij-M)/scl0 + wt1*((k_j+1)*t_ij + rdy_j)/(n scl1)
+ *            + wt2*c_j t_ij/scl2 + wt3*lam_j t_ij/scl3 - wt4*t_ij/scl4
+ *   mode 4 : mode 3 with evolved trade-off coefficients (version 2).  The first-order
+ *            coefficients are exact only near the reference schedule, so five extra keys
+ *            x[2n+1..2n+5] rescale them: mu_k = mu_range^(2 x - 1) for makespan, response
+ *            time, cost and failure exposure, and mu_U = 2 x for the utilisation terms
+ *            (keys 0.5, 0.5, 0.5, 0.5 and 0 give mode 1; with the last key 0.5, mode 3):
+ *            (wt0 mu_MS + wt4 mu_U)*dMS/scl0 + wt1 mu_RT*dRT/(n scl1) + wt2 mu_C*dC/scl2
+ *            + wt3 mu_FE*dFE/scl3 - wt4 mu_U*t_ij/scl4
  * Load guard (guard != 0): a VM is eligible only if ft_j + t_ij <= max(theta*MS*, M);
- * if no VM is eligible the guard is lifted for that task.
+ * if no VM is eligible the guard is lifted for that task.  A threshold gene above g_off
+ * switches the guard off for that key vector (version 2; g_off > 1 disables this).
  * The VM is the k-th best of the restricted candidate list
  * {score <= best + tau (worst - best)}, k = floor(choice * |RCL|).
  */
@@ -159,22 +182,44 @@ static void decode_one(int n, int m, const double *w, const double *s, const dou
                        const double *lam, const double *bnd, const double *scl, const double *wt,
                        const double *x, double tau, double th_lo, double th_hi,
                        int guard, int mode, int *assign,
-                       int *idx, int *tmp, double *ft, int *cnt, double *sc, int *elig)
+                       int *idx, int *tmp, double *ft, int *cnt, double *sc, int *elig,
+                       const double *rdy, double g_off, double mu_range)
 {
     argsort_desc(n, x, idx, tmp);
     const double *cho = x + n;
     double g = x[2 * n];
     if (g < 0.0) g = 0.0;
     if (g > 1.0) g = 1.0;
+    if (g > g_off) guard = 0;                 /* version 2: guard-free key vectors */
     double theta = th_lo + g * (th_hi - th_lo);
+    if (g_off < 1.0 && g_off > 0.0) theta = th_lo + (g / g_off) * (th_hi - th_lo);
     double psi = theta * bnd[0];
     int j;
-    for (j = 0; j < m; ++j) { ft[j] = 0.0; cnt[j] = 0; }
     double M = 0.0, B = 0.0;
+    for (j = 0; j < m; ++j) {
+        ft[j] = rdy ? rdy[j] : 0.0;
+        cnt[j] = 0;
+        if (rdy) { if (rdy[j] > M) M = rdy[j]; B += rdy[j]; }
+    }
     const double inv_ms = 1.0 / scl[0];
     const double inv_rt = 1.0 / ((double)n * scl[1]);
     const double inv_c = (scl[2] > 0.0) ? 1.0 / scl[2] : 0.0;
     const double inv_fe = (scl[3] > 0.0) ? 1.0 / scl[3] : 0.0;
+    const double inv_tb = (mode >= 3 && scl[4] > 0.0) ? 1.0 / scl[4] : 0.0;
+    double wms = (mode == 3) ? wt[0] + wt[4] : wt[0];
+    double w1e = wt[1], w2e = wt[2], w3e = wt[3], w4e = wt[4];
+    if (mode == 4) {                           /* evolved trade-off coefficients */
+        const double *gx = x + 2 * n + 1;
+        double q[5];
+        for (int e = 0; e < 5; ++e) { q[e] = gx[e]; if (q[e] < 0.0) q[e] = 0.0; if (q[e] > 1.0) q[e] = 1.0; }
+        const double lr = log(mu_range);
+        const double mu_u = 2.0 * q[4];
+        wms = wt[0] * exp((2.0 * q[0] - 1.0) * lr) + wt[4] * mu_u;
+        w1e = wt[1] * exp((2.0 * q[1] - 1.0) * lr);
+        w2e = wt[2] * exp((2.0 * q[2] - 1.0) * lr);
+        w3e = wt[3] * exp((2.0 * q[3] - 1.0) * lr);
+        w4e = wt[4] * mu_u;
+    }
     const int linear = (wt[5] != 0.0);
     for (int k = 0; k < n; ++k) {
         int i = idx[k];
@@ -189,10 +234,21 @@ static void decode_one(int n, int m, const double *w, const double *s, const dou
                 double v;
                 if (mode == 0) {
                     v = fin;
+                } else if (mode == 4) {
+                    double dms = (fin > M) ? (fin - M) : 0.0;
+                    double drt = (double)(cnt[j] + 1) * t;
+                    if (rdy) drt += rdy[j];
+                    v = wms * dms * inv_ms + w1e * drt * inv_rt + w2e * c[j] * t * inv_c
+                      + w3e * lam[j] * t * inv_fe - w4e * t * inv_tb;
                 } else {
                     double dms = (fin > M) ? (fin - M) : 0.0;
-                    v = wt[0] * dms * inv_ms + wt[1] * (double)(cnt[j] + 1) * t * inv_rt
+                    /* the rdy == NULL branch keeps version 1's operation order, so that
+                     * earlier results are reproduced bit for bit */
+                    double vrt = rdy ? wt[1] * ((double)(cnt[j] + 1) * t + rdy[j]) * inv_rt
+                                     : wt[1] * (double)(cnt[j] + 1) * t * inv_rt;
+                    v = wms * dms * inv_ms + vrt
                       + wt[2] * c[j] * t * inv_c + wt[3] * lam[j] * t * inv_fe;
+                    if (mode == 3) v -= wt[4] * t * inv_tb;
                     if (mode == 2 && B > 0.0 && M > 0.0) {
                         double Mn = (fin > M) ? fin : M;
                         if (linear) v += wt[4] * (double)m * (Mn / (B + t) - M / B);
@@ -236,7 +292,8 @@ static void decode_one(int n, int m, const double *w, const double *s, const dou
 void ralb_decode(int P, int n, int m, const double *w, const double *s, const double *c,
                  const double *lam, const double *bnd, const double *scl, const double *wt,
                  const double *X, int dim, double tau, double th_lo, double th_hi,
-                 int guard, int mode, int *assigns)
+                 int guard, int mode, int *assigns, const double *rdy, double g_off,
+                 double mu_range)
 {
     int nm = (n > m) ? n : m;
     int *idx = (int *)malloc(sizeof(int) * (size_t)n);
@@ -247,7 +304,8 @@ void ralb_decode(int P, int n, int m, const double *w, const double *s, const do
     int *elig = (int *)malloc(sizeof(int) * (size_t)m);
     for (int p = 0; p < P; ++p)
         decode_one(n, m, w, s, c, lam, bnd, scl, wt, X + (size_t)p * dim, tau, th_lo, th_hi,
-                   guard, mode, assigns + (size_t)p * n, idx, tmp, ft, cnt, sc, elig);
+                   guard, mode, assigns + (size_t)p * n, idx, tmp, ft, cnt, sc, elig,
+                   rdy, g_off, mu_range);
     free(idx); free(tmp); free(ft); free(cnt); free(sc); free(elig);
 }
 
@@ -265,7 +323,7 @@ int ralb_local_search(int n, int m, const double *w, const double *s, const doub
                       const double *lam, const int *order, int *assign,
                       const double *bnd, const double *wt, double *fit_io, int budget,
                       uint64_t seed, double p_bott, double p_swap, double p_guide,
-                      double *trace)
+                      double *trace, const double *rdy)
 {
     if (budget <= 0 || m < 2 || n < 1) return 0;
     uint64_t st = seed ^ 0xA5A5A5A5DEADBEEFULL;
@@ -273,7 +331,7 @@ int ralb_local_search(int n, int m, const double *w, const double *s, const doub
     double *ft2 = (double *)malloc(sizeof(double) * (size_t)m);
     int *lst = (int *)malloc(sizeof(int) * (size_t)n);
     int *lst2 = (int *)malloc(sizeof(int) * (size_t)n);
-    double cur = eval_core(n, m, w, s, c, lam, order, assign, bnd, wt, ft, NULL);
+    double cur = eval_core(n, m, w, s, c, lam, order, assign, bnd, wt, ft, NULL, rdy);
     int used = 0;
     while (used < budget) {
         int src, j, ns = 0;
@@ -288,7 +346,18 @@ int ralb_local_search(int n, int m, const double *w, const double *s, const doub
             src = 0;
             for (j = 1; j < m; ++j) if (ft[j] > ft[src]) src = j;
             for (int i = 0; i < n; ++i) if (assign[i] == src) lst[ns++] = i;
-            if (ns == 0) break;
+            if (ns == 0) {
+                /* version 2: behind ready times the bottleneck can hold no task of the
+                 * batch; take the busiest VM that holds one (never reached when rdy is
+                 * NULL, where the bottleneck always holds a task) */
+                src = -1;
+                for (int i = 0; i < n; ++i) {
+                    int a = assign[i];
+                    if (src < 0 || ft[a] > ft[src]) src = a;
+                }
+                for (int i = 0; i < n; ++i) if (assign[i] == src) lst[ns++] = i;
+                if (ns == 0) break;
+            }
         }
         int ti = lst[randint(&st, ns)];
         int tgt;
@@ -315,7 +384,7 @@ int ralb_local_search(int n, int m, const double *w, const double *s, const doub
             }
         }
         if (!did_swap) assign[ti] = tgt;
-        double f = eval_core(n, m, w, s, c, lam, order, assign, bnd, wt, ft2, NULL);
+        double f = eval_core(n, m, w, s, c, lam, order, assign, bnd, wt, ft2, NULL, rdy);
         if (f < cur - 1e-12) {
             cur = f;
             memcpy(ft, ft2, sizeof(double) * (size_t)m);
@@ -345,7 +414,8 @@ int ralb_local_search(int n, int m, const double *w, const double *s, const doub
  */
 void ralb_ref_decode(int P, int n, int m, const double *w, const double *s, const double *lam,
                      const double *X, double alpha, double beta, double gamma,
-                     double maxtt_factor, double s_mean, uint64_t seed, int *assigns)
+                     double maxtt_factor, double s_mean, uint64_t seed, int *assigns,
+                     const double *rdy)
 {
     uint64_t st = seed ^ 0x5DEECE66DULL;
     double *ft = (double *)malloc(sizeof(double) * (size_t)m);
@@ -355,7 +425,7 @@ void ralb_ref_decode(int P, int n, int m, const double *w, const double *s, cons
         const double *x = X + (size_t)p * n;
         int *a = assigns + (size_t)p * n;
         int i, j;
-        for (j = 0; j < m; ++j) ft[j] = 0.0;
+        for (j = 0; j < m; ++j) ft[j] = rdy ? rdy[j] : 0.0;
         for (i = 0; i < n; ++i) {
             int v = (int)floor(x[i]);
             if (v < 0) v = 0;

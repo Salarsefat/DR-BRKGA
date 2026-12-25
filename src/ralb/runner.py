@@ -113,7 +113,10 @@ def _pad(rows, n_max, fill=-1):
     return out
 
 
-def run_experiment(jobs, out_dir, workers=None, meta=None, chunksize=4, progress=None):
+def run_experiment(jobs, out_dir, workers=None, meta=None, chunksize=4, progress=None,
+                   keep=("conv", "assign", "order")):
+    """``keep`` names the row-aligned arrays to store next to runs.csv (version 2: large
+    experiments keep only what later steps read)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     workers = workers or min(2, os.cpu_count() or 1)
@@ -128,10 +131,13 @@ def run_experiment(jobs, out_dir, workers=None, meta=None, chunksize=4, progress
     rows = [r["row"] for r in res]
     df = pd.DataFrame(rows)
     df.to_csv(out_dir / "runs.csv", index=False)
-    np.save(out_dir / "conv.npy", np.vstack([r["conv"] for r in res]))
+    if "conv" in keep:
+        np.save(out_dir / "conv.npy", np.vstack([r["conv"] for r in res]))
     n_max = max(len(r["assign"]) for r in res)
-    np.save(out_dir / "assign.npy", _pad([r["assign"] for r in res], n_max))
-    np.save(out_dir / "order.npy", _pad([r["order"] for r in res], n_max))
+    if "assign" in keep:
+        np.save(out_dir / "assign.npy", _pad([r["assign"] for r in res], n_max))
+    if "order" in keep:
+        np.save(out_dir / "order.npy", _pad([r["order"] for r in res], n_max))
     info = {"n_jobs": len(jobs), "workers": workers, "elapsed_s": time.perf_counter() - t0}
     if meta:
         info.update(meta)

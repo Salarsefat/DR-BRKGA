@@ -27,9 +27,11 @@ def reference_schedule(inst: Instance, core: CoreInstance) -> np.ndarray:
 
 
 def reference_scale(inst: Instance, core: CoreInstance) -> np.ndarray:
+    """Makespan, mean response time, cost, failure exposure and total busy time of the
+    LPT/ECT reference schedule (the last one is read by decoder mode 3 only)."""
     a = reference_schedule(inst, core)
     _, met = core.eval_one(a, inst.spt)
-    return met[:4].copy()
+    return np.array([met[0], met[1], met[2], met[3], met[6]])
 
 
 class Problem:
@@ -44,7 +46,7 @@ class Problem:
         self.weights = np.asarray(weights, dtype=np.float64)
         self.fitness = fitness
         self.core = CoreInstance(inst.w, inst.s, inst.c, inst.lam, inst.bounds, self.weights,
-                                 fitness=fitness)
+                                 fitness=fitness, ready=inst.ready)
         if fitness == "v2":
             self.core.set_scale(reference_scale(inst, self.core))
         self.budget = int(budget)

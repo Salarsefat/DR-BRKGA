@@ -10,9 +10,9 @@ import math
 import numpy as np
 
 
-def py_eval(inst, assign, order, weights, fitness="v2"):
+def py_eval(inst, assign, order, weights, fitness="v2", ready=None):
     n, m = inst.n, inst.m
-    ft = [0.0] * m
+    ft = [0.0] * m if ready is None else [float(r) for r in ready]
     sumC = cost = fe = 0.0
     for i in order:
         j = int(assign[i])
@@ -37,7 +37,12 @@ def py_eval(inst, assign, order, weights, fitness="v2"):
     return fit, np.array([ms, rt, cost, fe, util, di, tb, math.exp(-fe)])
 
 
-def py_decode(inst, x, tau, th_lo, th_hi, guard, mode, weights, scale=None, fitness="v2"):
+def py_decode(inst, x, tau, th_lo, th_hi, guard, mode, weights, scale=None, fitness="v2",
+              ready=None, g_off=2.0, mu_range=4.0):
+    """Reference decoder.  Modes 0-2 are those of version 1; mode 3 is the exact
+    first-order expansion of the log-ratio fitness (``scale`` then needs a fifth entry,
+    the reference total busy time); mode 4 reads five trade-off genes after the
+    threshold gene.  ``ready`` gives VM ready times, ``g_off`` < 1 a guard-free band."""
     n, m = inst.n, inst.m
     b, wt = inst.bounds, weights
     sc = b if scale is None else scale
@@ -45,10 +50,29 @@ def py_decode(inst, x, tau, th_lo, th_hi, guard, mode, weights, scale=None, fitn
     order = sorted(range(n), key=lambda i: (-pri[i], i))       # stable, descending
     cho = x[n:2 * n]
     g = min(max(x[2 * n], 0.0), 1.0)
-    psi = (th_lo + g * (th_hi - th_lo)) * b[0]
-    ft = [0.0] * m
+    if g > g_off:
+        guard = False
+    theta = th_lo + g * (th_hi - th_lo)
+    if 0.0 < g_off < 1.0:
+        theta = th_lo + (g / g_off) * (th_hi - th_lo)
+    psi = theta * b[0]
+    rdy = [0.0] * m if ready is None else [float(r) for r in ready]
+    ft = list(rdy)
     cnt = [0] * m
-    M = B = 0.0
+    M = max(rdy) if ready is not None else 0.0
+    B = sum(rdy) if ready is not None else 0.0
+    wms, w1e, w2e, w3e, w4e = wt[0], wt[1], wt[2], wt[3], wt[4]
+    if mode == 3:
+        wms = wt[0] + wt[4]
+    if mode == 4:
+        q = [min(max(v, 0.0), 1.0) for v in x[2 * n + 1:2 * n + 6]]
+        lr = math.log(mu_range)
+        mu_u = 2.0 * q[4]
+        wms = wt[0] * math.exp((2 * q[0] - 1) * lr) + wt[4] * mu_u
+        w1e = wt[1] * math.exp((2 * q[1] - 1) * lr)
+        w2e = wt[2] * math.exp((2 * q[2] - 1) * lr)
+        w3e = wt[3] * math.exp((2 * q[3] - 1) * lr)
+        w4e = wt[4] * mu_u
     a = [0] * n
     for i in order:
         cap = max(psi, M)
@@ -61,10 +85,19 @@ def py_decode(inst, x, tau, th_lo, th_hi, guard, mode, weights, scale=None, fitn
                     continue
                 if mode == 0:
                     v = fin
+                elif mode == 4:
+                    dms = max(0.0, fin - M)
+                    drt = (cnt[j] + 1) * t + rdy[j]
+                    v = (wms * dms / sc[0] + w1e * drt / (n * sc[1])
+                         + w2e * inst.c[j] * t / sc[2] + w3e * inst.lam[j] * t / sc[3]
+                         - w4e * t / sc[4])
                 else:
                     dms = max(0.0, fin - M)
-                    v = (wt[0] * dms / sc[0] + wt[1] * (cnt[j] + 1) * t / (n * sc[1])
+                    drt = (cnt[j] + 1) * t + rdy[j]
+                    v = (wms * dms / sc[0] + wt[1] * drt / (n * sc[1])
                          + wt[2] * inst.c[j] * t / sc[2] + wt[3] * inst.lam[j] * t / sc[3])
+                    if mode == 3:
+                        v -= wt[4] * t / sc[4]
                     if mode == 2 and B > 0 and M > 0:
                         if fitness == "v1":
                             v += wt[4] * m * (max(fin, M) / (B + t) - M / B)

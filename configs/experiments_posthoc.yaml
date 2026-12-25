@@ -1,0 +1,13 @@
+# Experiments added AFTER the freeze and after the test results were known.  They use the
+# frozen methods and the test instances unchanged and were used for no decision; the
+# manuscript marks them as post hoc.  Same seeds, runs and budget as experiments_v2.yaml.
+base_seed: 20261224
+runs: 30
+budget: 1010
+weights: [0.2, 0.2, 0.2, 0.2, 0.2]
+fitness: v2
+
+experiments:
+  # ablation under the reliability-heavy weights: the equal-weight ablation found no
+  # effect of five components that were designed with other weightings in mind
+  ablation_w_fe: {sets: [T1, T2, T3], ns: [20, 50, 80], algorithms: ablation, weights: [0.1, 0.1, 0.1, 0.6, 0.1], keep: []}

@@ -1,0 +1,8 @@
+# Methods that were run in the frozen test campaign but are not reported in the manuscript.
+#
+# The raw result files (results/test/*/runs.csv, results/validation/*) keep their runs, so
+# that the campaign stays reproducible bit for bit against the frozen configuration.  The
+# analysis, the tables, the figures and the statistics in results/stats/ leave them out;
+# ranks and Holm corrections are computed among the reported methods only.
+# experiments/EXPERIMENT_LOG.md records when and why the list was set.
+exclude: [GWO-REF]

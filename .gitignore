@@ -11,3 +11,5 @@ __pycache__/
 /data/
 /results/
 /cloudsim-validation/target/
+/legacy_v1/results/
+/paper/
