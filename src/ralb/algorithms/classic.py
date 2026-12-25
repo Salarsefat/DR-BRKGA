@@ -172,3 +172,85 @@ class GWO:
             F = prob.evaluate(self.decode(prob, X, rng))
             L.update(X, F)
             t += 1
+
+
+class NSGA2:
+    """NSGA-II (Deb et al. 2002) on integer VM-index vectors: fast non-dominated sorting,
+    crowding distance, binary tournament on (rank, crowding), uniform crossover and
+    random-reset mutation.  The five objectives are makespan, mean response time, cost,
+    failure exposure (minimised) and utilisation (maximised).  The algorithm never sees
+    the scalar fitness; like every method, the run reports the evaluated schedule with
+    the lowest fitness, so NSGA-II enters the scalar comparison with the best member of
+    everything it evaluated."""
+    name = "NSGA-II"
+    stochastic = True
+
+    def __init__(self, pop=20, pc=0.9, pm_scale=1.0):
+        self.pop, self.pc, self.pm_scale = int(pop), pc, pm_scale
+
+    @staticmethod
+    def _objectives(mets):
+        return np.column_stack([mets[:, 0], mets[:, 1], mets[:, 2], mets[:, 3], -mets[:, 4]])
+
+    @staticmethod
+    def _rank_crowd(Z):
+        """Front index (0 = non-dominated) and crowding distance of every row of Z."""
+        N = Z.shape[0]
+        le = np.all(Z[:, None, :] <= Z[None, :, :], axis=2)
+        lt = np.any(Z[:, None, :] < Z[None, :, :], axis=2)
+        dom = le & lt                               # dom[a, b]: a dominates b
+        n_dom = dom.sum(axis=0)
+        rank = np.full(N, -1)
+        r, left = 0, np.ones(N, dtype=bool)
+        while left.any():
+            front = left & (n_dom == 0)
+            if not front.any():                     # numerical safeguard
+                front = left
+            rank[front] = r
+            n_dom = n_dom - dom[front].sum(axis=0)
+            n_dom[front] = -1
+            left &= ~front
+            r += 1
+        crowd = np.zeros(N)
+        for k in range(rank.max() + 1):
+            idx = np.nonzero(rank == k)[0]
+            if idx.size <= 2:
+                crowd[idx] = np.inf
+                continue
+            for j in range(Z.shape[1]):
+                o = idx[np.argsort(Z[idx, j], kind="stable")]
+                span = Z[o[-1], j] - Z[o[0], j]
+                crowd[o[0]] = crowd[o[-1]] = np.inf
+                if span > 0:
+                    crowd[o[1:-1]] += (Z[o[2:], j] - Z[o[:-2], j]) / span
+        return rank, crowd
+
+    def run(self, prob, rng):
+        n, m, pop = prob.n, prob.m, self.pop
+        pm = self.pm_scale / n
+        P = rng.integers(0, m, size=(pop, n)).astype(np.int32)
+        F, M = prob.evaluate(P, with_metrics=True)
+        ok = np.isfinite(F)
+        P, Z = P[ok], self._objectives(M[ok])
+        rank, crowd = self._rank_crowd(Z)
+        while not prob.exhausted():
+            k = min(pop, prob.remaining())
+            N = P.shape[0]
+            a, b = rng.integers(0, N, size=(2, 2 * k))
+            win = np.where((rank[a] < rank[b]) | ((rank[a] == rank[b]) & (crowd[a] > crowd[b])),
+                           a, b)
+            p1, p2 = P[win[:k]], P[win[k:]]
+            cx = (rng.random(k) < self.pc)[:, None] & (rng.random((k, n)) < 0.5)
+            C = np.where(cx, p2, p1)
+            mut = rng.random((k, n)) < pm
+            if mut.any():
+                C = np.where(mut, rng.integers(0, m, size=(k, n)), C)
+            C = C.astype(np.int32)
+            FC, MC = prob.evaluate(C, with_metrics=True)
+            ok = np.isfinite(FC)
+            allP = np.vstack([P, C[ok]])
+            allZ = np.vstack([Z, self._objectives(MC[ok])])
+            r, c = self._rank_crowd(allZ)
+            keep = np.lexsort((-c, r))[:pop]        # by front, then by larger crowding
+            P, Z = allP[keep], allZ[keep]
+            rank, crowd = self._rank_crowd(Z)

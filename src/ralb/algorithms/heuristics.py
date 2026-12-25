@@ -40,7 +40,7 @@ class MCT(Heuristic):
     name = "MCT"
 
     def schedule(self, inst):
-        ft = np.zeros(inst.m)
+        ft = _start_times(inst)
         a = np.empty(inst.n, dtype=np.int32)
         for i in range(inst.n):
             ct = ft + inst.w[i] / inst.s
@@ -50,10 +50,17 @@ class MCT(Heuristic):
         return a, inst.fcfs
 
 
+def _start_times(inst):
+    """Time at which each VM can start the batch: zero in the static setting, the VM's
+    ready time when the batch arrives behind committed work (version 2)."""
+    ready = getattr(inst, "ready", None)
+    return np.zeros(inst.m) if ready is None else np.array(ready, dtype=np.float64)
+
+
 def _min_max_min(inst, maxmin: bool):
     n, m = inst.n, inst.m
     T = inst.w[:, None] / inst.s[None, :]
-    ft = np.zeros(m)
+    ft = _start_times(inst)
     left = np.ones(n, dtype=bool)
     a = np.empty(n, dtype=np.int32)
     order = np.empty(n, dtype=np.int32)

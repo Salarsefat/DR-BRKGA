@@ -1,9 +1,10 @@
 # Instance sets. Development instances are used ONLY for designing and tuning methods;
 # test instances are generated from disjoint seeds (and disjoint trace windows) and are
-# touched only after all configurations were frozen (configs/algorithms_final.yaml).
+# touched only after all configurations were frozen (configs/algorithms_v2.yaml).
 #
 # cluster: table2 = Table 2 of Sefati et al. (3 hosts, 7 single-PE VMs: 4x5000, 2x2500,
-#          1x1000 MIPS); scaled = 40 VMs from replicated Table-2 host types (4/6/12 hosts).
+#          1x1000 MIPS); scaled = replicated Table-2 host types, `counts` hosts of each
+#          type (default 4/6/12 hosts = 40 VMs; 10/15/30 hosts = 100 VMs).
 # dist:    uniform   = U[1000, 20000] MI
 #          lognormal = median 6000 MI, sigma 1.0, clipped to [500, 200000] MI
 #          trace     = consecutive jobs of the NASA iPSC/860 log (Parallel Workloads
@@ -28,13 +29,33 @@ dev:
   - {name: D_s_n200, cluster: scaled, dist: uniform, n: 200, seed: 1009}
   - {name: D_s_n500, cluster: scaled, dist: uniform, n: 500, seed: 1010}
 
-# Test sets are expanded by scripts/make_instances.py:
-#   T1: table2 x uniform,   n in {20,30,...,80}, 10 replicates, seed 20000 + 100 n + k
-#   T2: table2 x lognormal, n in {20,50,80},     10 replicates, seed 30000 + 100 n + k
-#   T3: table2 x trace,     n in {20,50,80},     10 windows,    seed 40000 + 100 n + k,
-#       start = 6000 + 400 * idx(n) + 1200 k   (idx(20)=0, idx(50)=1, idx(80)=2)
-#   T4: scaled x uniform,   n in {200,500,1000}, 5 replicates,  seed 50000 + 10 n + k
+# Test sets are expanded by scripts/make_instances.py.
+#
+# VERSION 2 (this file).  The suite below was generated after the version-2 freeze
+# (experiments/EXPERIMENT_LOG.md) from seeds and trace windows that no earlier stage used:
+#   T1: table2 x uniform,   n in {20,30,...,80}, 10 replicates, seed 120000 + 100 n + k
+#   T2: table2 x lognormal, n in {20,50,80},     10 replicates, seed 130000 + 100 n + k
+#   T3: table2 x trace,     n in {20,50,80},     10 windows,    seed 140000 + 100 n + k,
+#       start = start_by_n[n] + 1200 k  (6200, 6500 and 6900: inside the 1200-job blocks
+#       of the version-1 suite but disjoint from its windows [6000,6020), [6400,6450) and
+#       [6800,6880) and from the development windows [1000,1050) and [3000,3080))
+#   T4: scaled x uniform,   n in {200,500,1000}, 5 replicates,  seed 150000 + 10 n + k
+#       (40 VMs: 4, 6 and 12 hosts of the three Table-2 types)
+#   T5: scaled x uniform,   n in {2000,5000},    3 replicates,  seed 160000 + 10 n + k
+#       (100 VMs: 10, 15 and 30 hosts of the three Table-2 types)
 test:
+  T1: {cluster: table2, dist: uniform, ns: [20, 30, 40, 50, 60, 70, 80], reps: 10, seed0: 120000}
+  T2: {cluster: table2, dist: lognormal, ns: [20, 50, 80], reps: 10, seed0: 130000}
+  T3: {cluster: table2, dist: trace, ns: [20, 50, 80], reps: 10, seed0: 140000, start_by_n: {20: 6200, 50: 6500, 80: 6900}, k_offset: 1200}
+  T4: {cluster: scaled, dist: uniform, ns: [200, 500, 1000], reps: 5, seed0: 150000}
+  T5: {cluster: scaled, counts: [10, 15, 30], dist: uniform, ns: [2000, 5000], reps: 3, seed0: 160000}
+
+# VERSION 1 suite (legacy_v1/results/instances/test): used as validation data in the
+# version-2 design stages.  Kept here so that it can be regenerated
+# (python scripts/make_instances.py --suite legacy_test --out legacy_v1/results/instances).
+#   T1: seed 20000 + 100 n + k;  T2: 30000 + 100 n + k;  T3: 40000 + 100 n + k with
+#   start = 6000 + 400 idx(n) + 1200 k;  T4: 50000 + 10 n + k
+legacy_test:
   T1: {cluster: table2, dist: uniform, ns: [20, 30, 40, 50, 60, 70, 80], reps: 10, seed0: 20000}
   T2: {cluster: table2, dist: lognormal, ns: [20, 50, 80], reps: 10, seed0: 30000}
   T3: {cluster: table2, dist: trace, ns: [20, 50, 80], reps: 10, seed0: 40000, start0: 6000, n_offset: 400, k_offset: 1200}

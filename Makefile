@@ -1,44 +1,68 @@
+# Version 2 experiments using the published configuration
+.NOTPARALLEL:
 PY ?= python3
 TRACE = data/NASA-iPSC-1993-3.1-cln.swf.gz
-EXPERIMENTS = main_T1 main_T2 main_T3 main_T4 seq_control ablation budget_5x \
-              w_makespan w_response w_reliability
 
-.PHONY: all test instances experiments stats dev phase2 faults dominance cloudsim check
-.NOTPARALLEL:
+.PHONY: freeze all test trace instances design testphase posthoc certificates validation \
+        feasibility timing stats figures check
 
-all: test experiments stats dominance faults phase2
+all: test instances design testphase posthoc certificates validation feasibility \
+     timing stats figures
 
 test:
-	$(PY) scripts/verify_freeze.py
 	$(PY) -m pytest -q
 
-instances:
+$(TRACE):
 	$(PY) scripts/download_trace.py
-	$(PY) scripts/make_instances.py --trace $(TRACE)
 
-experiments: instances
-	for e in $(EXPERIMENTS); do $(PY) scripts/run_test.py $$e || exit 1; done
+trace: $(TRACE)
 
-stats:
-	$(PY) scripts/analyze_test.py
+# Generate development inputs, including the legacy validation suite.
+instances: $(TRACE)
+	$(PY) scripts/make_instances.py --trace $(TRACE) --only dev
+	$(PY) scripts/make_instances.py --trace $(TRACE) --suite legacy_test --only test --out legacy_v1/results/instances
 
-dev: instances
-	$(PY) scripts/run_development.py
-	$(PY) scripts/tune_dev.py --methods GA PSO ABC GWO GWO-REF RKGA RKPSO ILS
-	$(PY) scripts/select_configs.py
+# design stages on development data (about 25 min on two cores)
+design:
+	for s in E1 E2 E3 E4 E5 E6; do $(PY) scripts/dev_v2.py $$s || exit 1; done
 
-phase2: instances
-	$(PY) scripts/phase2_dev.py
+# writes configs/algorithms_v2.yaml and experiments/FREEZE_v2.json (refuses to overwrite)
+freeze:
+	$(PY) scripts/freeze_v2.py
 
-faults:
-	$(PY) scripts/fault_injection.py
+# test instances, all frozen experiments and the rolling-horizon experiment (about 2 h)
+testphase: $(TRACE)
+	$(PY) scripts/freeze_v2.py --check
+	$(PY) scripts/make_instances.py --trace $(TRACE) --only test
+	$(PY) scripts/run_test.py all
+	$(PY) scripts/run_online.py
 
-dominance:
-	$(PY) scripts/dominance_feasibility.py
+# experiments added after the test results were known (marked post hoc in the manuscript)
+posthoc:
+	$(PY) scripts/run_test.py --config configs/experiments_posthoc.yaml --out results/posthoc ablation_w_fe
 
-cloudsim:
+certificates:
+	$(PY) scripts/certify_v2.py
+
+validation:
+	$(PY) scripts/fault_injection_v2.py
 	cd cloudsim-validation && mvn -q package
 	$(PY) scripts/validate_cloudsim.py
 
+feasibility:
+	$(PY) scripts/feasibility_v2.py
+
+# run on an otherwise idle machine
+timing:
+	$(PY) scripts/timing_v2.py
+
+stats:
+	$(PY) scripts/design_values.py
+	$(PY) scripts/analyze_v2.py
+
+figures:
+	$(PY) scripts/make_figures_v2.py
+
 check:
-	$(PY) scripts/rerun_stage.py results/test/main_T1 --sample 50 --check --atol 1e-12
+	$(PY) scripts/freeze_v2.py --check
+	$(PY) scripts/rerun_stage.py results/test/main_T1 --sample 50 --check

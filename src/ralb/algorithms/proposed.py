@@ -38,7 +38,7 @@ class DRGWO:
     def __init__(self, pop=10, tau=0.05, th_lo=1.0, th_hi=1.5, guard=True, mode=1,
                  ls_frac=0.2, p_bott=0.5, p_swap=0.3, seeding=True, sequencing="spt",
                  stall=10, use_gwo=True, encoding="rk", a_power=1.0, n_seeds=2, p_guide=0.0,
-                 scale="reference"):
+                 scale="reference", g_off=2.0, mu_range=4.0, n_relin=0, seed_u=True):
         self.pop, self.tau, self.th_lo, self.th_hi = int(pop), tau, th_lo, th_hi
         self.guard, self.mode, self.ls_frac = guard, int(mode), ls_frac
         self.p_bott, self.p_swap, self.seeding = p_bott, p_swap, seeding
@@ -46,15 +46,101 @@ class DRGWO:
         self.encoding, self.a_power, self.n_seeds = encoding, a_power, int(n_seeds)
         self.p_guide = p_guide
         self.scale = scale
+        # version 2: a threshold gene above g_off switches the load guard off, so one
+        # population holds tightly guarded and unguarded key vectors (g_off >= 1: version 1)
+        self.g_off = float(g_off)
+        # version 2, decoder mode 4: five more keys rescale the first-order coefficients
+        # of the marginal score by factors in [1/mu_range, mu_range] (utilisation: [0, 2]);
+        # n_relin seeds re-linearise the score around the best seed found so far; seed_u
+        # adds a seed whose score includes the utilisation terms
+        self.mu_range, self.n_relin, self.seed_u = float(mu_range), int(n_relin), bool(seed_u)
 
     # ------------------------------------------------------------ helpers
     def _decode(self, prob, X):
-        return prob.core.decode(X, self.tau, self.th_lo, self.th_hi, self.guard, self.mode)
+        return prob.core.decode(X, self.tau, self.th_lo, self.th_hi, self.guard, self.mode,
+                                self.g_off, self.mu_range)
+
+    def _dim(self, n):
+        """Length of a key vector: priorities, choice keys, threshold gene and, in
+        decoder mode 4, five trade-off genes."""
+        return 2 * n + (6 if self.mode == 4 else 1)
+
+    @property
+    def _v2(self):
+        return self.mode == 4 or self.n_relin > 0
+
+    def _seed_specs(self):
+        """(threshold gene, utilisation gene) of the LPT seeds of version 2."""
+        specs = [(g, 0.0) for g in self._seed_genes()[:max(self.n_seeds, 0)]]
+        if self.mode == 4 and self.seed_u:
+            specs.append((0.0, 0.5))           # tight guard, exact first-order expansion
+        return specs
+
+    def _n_seeded(self):
+        return len(self._seed_specs()) + self.n_relin if self._v2 else self.n_seeds
+
+    def _seed_population(self, prob, X, F):
+        """Version-2 seeding.  Rows 0..k-1 of X receive the LPT seeds and are evaluated
+        (F is filled in); returns k.  The first seeds use the first-order coefficients of
+        the reference schedule (all trade-off genes neutral).  Each further seed copies
+        the best seed so far and re-linearises the score around it: its trade-off genes
+        are set so that every coefficient is divided by the value that the metric takes
+        in that seed's schedule instead of the reference value."""
+        n = prob.n
+        pri = prob.inst.w / prob.inst.w.max()
+        specs = self._seed_specs()
+        k = min(len(specs), X.shape[0], prob.remaining())
+        for r, (g, gu) in enumerate(specs[:k]):
+            X[r, :n] = pri
+            X[r, n:2 * n] = 0.0
+            X[r, 2 * n] = g
+            if self.mode == 4:
+                X[r, 2 * n + 1:2 * n + 5] = 0.5
+                X[r, 2 * n + 5] = gu
+        if k == 0:
+            return 0
+        f, mets = prob.evaluate(self._decode(prob, X[:k]), with_metrics=True)
+        F[:k] = f
+        mets = list(mets)
+        if self.mode == 4:
+            lr = 2.0 * np.log(self.mu_range)
+            for _ in range(self.n_relin):
+                if k >= X.shape[0] or prob.remaining() <= 0:
+                    break
+                b = int(np.argmin(F[:k]))
+                X[k] = X[b]
+                mu = prob.core.scl[:4] / np.maximum(mets[b][:4], 1e-300)
+                X[k, 2 * n + 1:2 * n + 5] = np.clip(0.5 + np.log(mu) / lr, 0.0, 1.0)
+                f, mt = prob.evaluate(self._decode(prob, X[k:k + 1]), with_metrics=True)
+                F[k] = f[0]
+                mets.append(mt[0])
+                k += 1
+        return k
+
+    def _initial_population(self, prob, rng, dim):
+        """Random key vectors with the seeds in the first rows, all evaluated."""
+        X = rng.random((self.pop, dim))
+        if self.seeding and self._v2:
+            F = np.full(self.pop, np.inf)
+            k = self._seed_population(prob, X, F)
+            if k < self.pop:
+                F[k:] = prob.evaluate(self._decode(prob, X[k:]))
+            return X, F
+        if self.seeding:                       # version 1: seeds overwritten, one batch
+            self._seed_keys(prob, X)
+        return X, prob.evaluate(self._decode(prob, X))
+
+    def _seed_genes(self):
+        """Threshold genes of the LPT seeds.  Version 1: theta = 1, 1.25 and 1.5.  With a
+        guard-free band (g_off < 1): theta = 1, the middle of the range, then no guard."""
+        if self.g_off < 1.0:
+            return (0.0, 0.5 * self.g_off, 1.0)
+        return (0.0, 0.5, 1.0)
 
     def _seed_keys(self, prob, X):
         n = prob.n
         pri = prob.inst.w / prob.inst.w.max()
-        ths = (0.0, 0.5, 1.0)
+        ths = self._seed_genes()
         for k in range(min(self.n_seeds, X.shape[0], len(ths))):
             X[k, :n] = pri
             X[k, n:2 * n] = 0.0
@@ -79,11 +165,8 @@ class DRGWO:
 
     def _run_rk(self, prob, rng, ls_budget):
         n, pop = prob.n, self.pop
-        dim = 2 * n + 1
-        X = rng.random((pop, dim))
-        if self.seeding:
-            self._seed_keys(prob, X)
-        F = prob.evaluate(self._decode(prob, X))
+        dim = self._dim(n)
+        X, F = self._initial_population(prob, rng, dim)
         L = Leaders(dim)
         L.update(X, F)
         L.fill_missing()
@@ -122,8 +205,11 @@ class DRGWO:
         ub = m - 1e-9
         X = rng.uniform(0.0, m, (pop, n))
         if self.seeding:
-            keys = rng.random((self.n_seeds, 2 * n + 1))
+            keys = rng.random((self.n_seeds, self._dim(n)))
             self._seed_keys(prob, keys)
+            if self.mode == 4:
+                keys[:, 2 * n + 1:2 * n + 5] = 0.5
+                keys[:, 2 * n + 5] = 0.0
             A0 = self._decode(prob, keys)
             X[:self.n_seeds] = A0 + 0.5
         F = prob.evaluate(floor_decode(X, m))

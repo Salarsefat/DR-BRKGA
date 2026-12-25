@@ -1,0 +1,39 @@
+# FROZEN configurations (selected on development data only; see
+# experiments/EXPERIMENT_LOG.md, stages D3 and D5).  Do not edit after the test phase.
+# kind = class in ralb.algorithms.REGISTRY; label = name used in results and the paper.
+frozen_on: "2026-12-13 (before any test-instance run)"
+selection_rule: >
+  Per method, the configuration with the lowest mean relative gap of the per-instance
+  mean fitness to the best-known development fitness (10 dev instances x 10 runs,
+  1,010 evaluations, fitness v2, equal weights).
+
+algorithms:
+  # --- context heuristics (deterministic, 1 run per instance) ---
+  - {label: RR, kind: RR}
+  - {label: MCT, kind: MCT}
+  - {label: MinMin, kind: MinMin}
+  - {label: MaxMin, kind: MaxMin}
+  # --- metaheuristics compared in the reference paper (direct encoding) ---
+  - {label: GA, kind: GA, params: {pc: 1.0, pm_scale: 2.0, replacement: plus, tour: 4}}
+  - {label: PSO, kind: PSO, params: {w: 0.4, vmax_frac: 0.5, w_end: 0.4, c1: 2.0, c2: 2.0}}
+  - {label: ABC, kind: ABC, params: {limit: 50}}
+  - {label: GWO, kind: GWO, params: {c_fixed: null, a_power: 1.0}}
+  # --- rebuilt reference method (Sefati et al.) ---
+  - {label: GWO-REF, kind: GWO-REF, params: {c_fixed: 1.49445, writeback: true, alpha: 1, beta: 1, gamma: 1, maxtt: 4.0}}
+  # --- proposed framework: decoder + SPT + seeding + local search ---
+  - {label: DR-BRKGA, kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4}}
+  - {label: DR-GWO, kind: DR-GWO, params: {tau: 0.0, guard: false, ls_frac: 0.4, p_guide: 0.5}}
+  - {label: DR-PSO, kind: DR-PSO, params: {w: 0.4, vmax: 0.5, ls_frac: 0.4, p_guide: 0.0}}
+
+# Ablation of the final method (DR-BRKGA); each variant changes one component.
+ablation:
+  - {label: "DR-BRKGA (full)", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4}}
+  - {label: "- local search", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.0}}
+  - {label: "- seeding", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4, seeding: false}}
+  - {label: "- SPT sequencing", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4, sequencing: fcfs}, sequencing: fcfs}
+  - {label: "- load guard", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4, guard: false}}
+  - {label: "- RCL choice keys", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4, tau: 0.0}}
+  - {label: "- QoS scoring (ECT)", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4, mode: 0}}
+  - {label: "- reference scaling", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4, scale: bounds}}
+  - {label: "- BRKGA search (random keys)", kind: DR-GWO, params: {use_gwo: false, tau: 0.05, guard: true, ls_frac: 0.4, p_guide: 0.0}}
+  - {label: "- random-key decoder (direct)", kind: DR-BRKGA, params: {n_elite: 3, n_mut: 2, rho: 0.8, ls_frac: 0.4, encoding: direct}}

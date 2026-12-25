@@ -36,15 +36,34 @@ TRACE_LAMBDA_DIVISOR = 100.0
 
 
 # --------------------------------------------------------------------- bounds
-def makespan_lb(w: np.ndarray, s: np.ndarray) -> float:
+def makespan_lb(w: np.ndarray, s: np.ndarray, ready: np.ndarray | None = None) -> float:
     """Lower bound for Q||Cmax: max(sum w / sum s, max_k W_k / S_k) over the k largest
-    tasks and k fastest machines."""
+    tasks and k fastest machines.  With VM ready times r_j the first term becomes the
+    water level z that solves sum_j s_j max(0, z - r_j) = sum w, and the bound is at
+    least max_j r_j, since committed work counts towards the makespan of the batch."""
     wd = np.sort(w)[::-1]
     sd = np.sort(s)[::-1]
     k = min(wd.size, sd.size)
     lb = w.sum() / s.sum()
     ratios = np.cumsum(wd[:k]) / np.cumsum(sd[:k])
-    return float(max(lb, ratios.max()))
+    out = float(max(lb, ratios.max()))
+    if ready is not None and np.any(ready > 0):
+        out = max(out, water_level(float(w.sum()), s, ready), float(ready.max()))
+    return out
+
+
+def water_level(work: float, s: np.ndarray, ready: np.ndarray) -> float:
+    """Smallest z with sum_j s_j max(0, z - r_j) >= work (divisible work, VMs free at r_j)."""
+    o = np.argsort(ready, kind="stable")
+    r, sp = ready[o], s[o]
+    cap, speed = 0.0, 0.0
+    for k in range(r.size):
+        speed += sp[k]
+        nxt = r[k + 1] if k + 1 < r.size else np.inf
+        if cap + speed * (nxt - r[k]) >= work:
+            return float(r[k] + (work - cap) / speed)
+        cap += speed * (nxt - r[k])
+    return float("inf")
 
 
 def rt_opt(w: np.ndarray, s: np.ndarray) -> float:
@@ -77,6 +96,7 @@ class Instance:
     lam: np.ndarray        # VM failure rates (1/s)
     host: np.ndarray       # host index of each VM
     meta: dict = field(default_factory=dict)
+    ready: np.ndarray | None = None   # VM ready times (s); None = static batch, all idle
 
     def __post_init__(self):
         self.w = np.asarray(self.w, dtype=np.float64)
@@ -87,8 +107,13 @@ class Instance:
         self.n, self.m = int(self.w.size), int(self.s.size)
         self.fcfs = np.arange(self.n, dtype=np.int32)
         self.spt = np.argsort(self.w, kind="stable").astype(np.int32)
+        if self.ready is not None:
+            self.ready = np.asarray(self.ready, dtype=np.float64)
+            if not np.any(self.ready > 0):
+                self.ready = None
+        # response time: the ready-time-free optimum stays a valid lower bound
         self.bounds = np.array([
-            makespan_lb(self.w, self.s),
+            makespan_lb(self.w, self.s, self.ready),
             rt_opt(self.w, self.s),
             cost_lb(self.w, self.s, self.c),
             fexp_lb(self.w, self.s, self.lam),
@@ -96,13 +121,17 @@ class Instance:
         ])
 
     def to_json(self) -> dict:
-        return {"name": self.name, "w": self.w.tolist(), "s": self.s.tolist(),
-                "c": self.c.tolist(), "lam": self.lam.tolist(), "host": self.host.tolist(),
-                "meta": self.meta}
+        d = {"name": self.name, "w": self.w.tolist(), "s": self.s.tolist(),
+             "c": self.c.tolist(), "lam": self.lam.tolist(), "host": self.host.tolist(),
+             "meta": self.meta}
+        if self.ready is not None:
+            d["ready"] = self.ready.tolist()
+        return d
 
     @classmethod
     def from_json(cls, d: dict) -> "Instance":
-        return cls(d["name"], d["w"], d["s"], d["c"], d["lam"], d["host"], d.get("meta", {}))
+        return cls(d["name"], d["w"], d["s"], d["c"], d["lam"], d["host"], d.get("meta", {}),
+                   d.get("ready"))
 
     def save(self, path: Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)

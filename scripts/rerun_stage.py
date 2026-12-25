@@ -2,7 +2,12 @@
 """Re-run a recorded development stage or test experiment from its stored records and,
 with --check, compare every re-run with the stored result.
 
-Each stage uses runs.csv and meta.json. Reproduce D5 with scripts/tune_dev.py.
+Each stage folder holds runs.csv (one row per run, with its seed) and meta.json (the
+algorithm settings, budget and weights).  This script rebuilds every job from those two
+files, so it reproduces a stage without knowing how it was launched (the development
+stages D0-D4 were run from notebook cells with scripts/dev_helpers.py).  Stage D5 is
+reproduced with scripts/tune_dev.py instead, because its configurations come from
+configs/tuning_grids.yaml.
 
     python scripts/rerun_stage.py results/test/main_T2 --sample 50 --check
     python scripts/rerun_stage.py results/dev/D2_defaults_v2 --check
@@ -31,10 +36,7 @@ def main():
     ap.add_argument("--sample", type=int, default=0, help="re-run a random sample of rows (0 = all)")
     ap.add_argument("--seed", type=int, default=0, help="seed of the row sample")
     ap.add_argument("--check", action="store_true", help="compare with the stored results")
-    ap.add_argument("--atol", type=float, default=0.0, help="absolute fitness tolerance")
     args = ap.parse_args()
-    if not np.isfinite(args.atol) or args.atol < 0:
-        ap.error("--atol must be finite and nonnegative")
     stage = Path(args.stage)
     meta = json.loads((stage / "meta.json").read_text())
     algos = meta.get("algos") or meta.get("algorithms")
@@ -60,10 +62,10 @@ def main():
         out = runner.run_one(job)["row"]
         d = abs(out["fitness"] - r.fitness)
         worst = max(worst, d)
-        n_diff += int(not np.isfinite(d) or d > args.atol)
+        n_diff += int(d != 0.0)
     print(f"{stage.name}: re-ran {len(df)} runs")
     if args.check:
-        print(f"fitness within {args.atol:g}: {len(df) - n_diff} of {len(df)}; largest difference {worst:.3g}")
+        print(f"identical fitness: {len(df) - n_diff} of {len(df)}; largest difference {worst:.3g}")
         sys.exit(1 if n_diff else 0)
 
 
